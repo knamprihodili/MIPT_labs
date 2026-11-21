@@ -1,50 +1,104 @@
-#include <iostream>
-#include <deque>
-#include <utility>
 #include <cassert>
+#include <new>
+#include <utility>
 
 template <typename T, unsigned N>
 class Grid final {
-    static_assert(N > 1, "Grid dimension must be positive");
-
 public:
     using value_type = T;
     using size_type = unsigned;
 
 private:
-    std::deque<Grid<T, N - 1>> data;
+    using subgrid_type = Grid<T, N - 1>;
+
+    subgrid_type* data;
+    size_type size;
+
+    void clear() {
+        if (!data) return;
+        for (size_type i = 0; i < size; ++i) {
+            data[i].~subgrid_type();
+        }
+        ::operator delete(data);
+        data = nullptr;
+        size = 0;
+    }
 
 public:
-    // сетка из сеток меньшей размерности
     template <typename... Args>
-    Grid(size_type size, const Args&... args)
-        : data(size, Grid<T, N - 1>(args...)) {
-        static_assert(sizeof...(Args) == N - 1 || sizeof...(Args) == N,
-                      "Wrong number of arguments");
+    Grid(size_type size, Args const&... args) : data(nullptr), size(size) {
+        if (size > 0) {
+            data = static_cast<subgrid_type*>(::operator new(sizeof(subgrid_type) * size));
+            for (size_type i = 0; i < size; ++i) {
+                new (data + i) subgrid_type(args...);
+            }
+        }
+    }
+
+    Grid(Grid<T, N> const &other) : data(nullptr), size(other.size) {
+        if (size > 0) {
+            data = static_cast<subgrid_type*>(::operator new(sizeof(subgrid_type) * size));
+            for (size_type i = 0; i < size; ++i) {
+                new (data + i) subgrid_type(other.data[i]);
+            }
+        }
+    }
+
+    Grid<T, N>& operator=(Grid<T, N> const &other) {
+        if (this == &other) return *this;
+        Grid<T, N> tmp(other);
+        std::swap(data, tmp.data);
+        std::swap(size, tmp.size);
+        return *this;
+    }
+
+    Grid(Grid<T, N>&& other) noexcept : data(other.data), size(other.size) {
+        other.data = nullptr;
+        other.size = 0;
+    }
+
+    Grid<T, N>& operator=(Grid<T, N>&& other) noexcept {
+        if (this == &other) return *this;
+        clear();
+        data = other.data;
+        size = other.size;
+        other.data = nullptr;
+        other.size = 0;
+        return *this;
+    }
+
+    ~Grid() {
+        clear();
     }
 
     template <typename... Args>
     T operator()(size_type idx, Args... args) const {
-        static_assert(sizeof...(Args) == N - 1, "Wrong number of indices");
         return data[idx](args...);
     }
 
     template <typename... Args>
     T& operator()(size_type idx, Args... args) {
-        static_assert(sizeof...(Args) == N - 1, "Wrong number of indices");
         return data[idx](args...);
     }
 
-    Grid<T, N - 1> operator[](size_type idx) const { return data[idx]; }
-    Grid<T, N - 1>& operator[](size_type idx) { return data[idx]; }
+    subgrid_type operator[](size_type idx) const {
+        return data[idx];
+    }
 
-    Grid& operator=(const T& t) {
-        for (auto& row : data) row = t;
+    subgrid_type& operator[](size_type idx) {
+        return data[idx];
+    }
+
+    Grid<T, N>& operator=(T const &t) {
+        for (size_type i = 0; i < size; ++i) {
+            data[i] = t;
+        }
         return *this;
     }
+
+    size_type get_size() const { return size; }
 };
 
-// одномерная сетка
 template <typename T>
 class Grid<T, 1> final {
 public:
@@ -52,71 +106,150 @@ public:
     using size_type = unsigned;
 
 private:
-    std::deque<T> data;
+    T* data;
+    size_type size;
+
+    void clear() {
+        if (!data) return;
+        for (size_type i = 0; i < size; ++i) {
+            data[i].~T();
+        }
+        ::operator delete(data);
+        data = nullptr;
+        size = 0;
+    }
 
 public:
-    Grid(size_type size) : data(size) {}
-    Grid(size_type size, const T& t) : data(size, t) {}
+    Grid(size_type size) : data(nullptr), size(size) {
+        if (size > 0) {
+            data = static_cast<T*>(::operator new(sizeof(T) * size));
+            for (size_type i = 0; i < size; ++i) {
+                new (data + i) T();
+            }
+        }
+    }
 
-    T operator()(size_type idx) const { return data[idx]; }
-    T& operator()(size_type idx) { return data[idx]; }
+    Grid(size_type size, T const &t) : data(nullptr), size(size) {
+        if (size > 0) {
+            data = static_cast<T*>(::operator new(sizeof(T) * size));
+            for (size_type i = 0; i < size; ++i) {
+                new (data + i) T(t);
+            }
+        }
+    }
 
-    T operator[](size_type idx) const { return data[idx]; }
-    T& operator[](size_type idx) { return data[idx]; }
+    Grid(Grid<T, 1> const &other) : data(nullptr), size(other.size) {
+        if (size > 0) {
+            data = static_cast<T*>(::operator new(sizeof(T) * size));
+            for (size_type i = 0; i < size; ++i) {
+                new (data + i) T(other.data[i]);
+            }
+        }
+    }
 
-    Grid& operator=(const T& t) {
-        for (auto& value : data) value = t;
+    Grid<T, 1>& operator=(Grid<T, 1> const &other) {
+        if (this == &other) return *this;
+        Grid<T, 1> tmp(other);
+        std::swap(data, tmp.data);
+        std::swap(size, tmp.size);
         return *this;
     }
+
+    Grid(Grid<T, 1>&& other) noexcept : data(other.data), size(other.size) {
+        other.data = nullptr;
+        other.size = 0;
+    }
+
+    Grid<T, 1>& operator=(Grid<T, 1>&& other) noexcept {
+        if (this == &other) return *this;
+        clear();
+        data = other.data;
+        size = other.size;
+        other.data = nullptr;
+        other.size = 0;
+        return *this;
+    }
+
+    ~Grid() {
+        clear();
+    }
+
+    T operator()(size_type idx) const {
+        return data[idx];
+    }
+
+    T& operator()(size_type idx) {
+        return data[idx];
+    }
+
+    T operator[](size_type idx) const {
+        return data[idx];
+    }
+
+    T& operator[](size_type idx) {
+        return data[idx];
+    }
+
+    Grid<T, 1>& operator=(T const &t) {
+        for (size_type i = 0; i < size; ++i) {
+            data[i] = t;
+        }
+        return *this;
+    }
+
+    size_type get_size() const { return size; }
 };
 
-// тип без конструктора по умолчанию
-struct Value {
-    int value;
-    Value(int value) : value(value) {}
+struct NoDefault {
+    int x;
+    NoDefault(int x) : x(x) {}
 };
 
 int main() {
-    const Grid<float, 3> g3(2, 3, 4, 1.0f);
-    assert(g3(1, 1, 1) == 1.0f);
+    Grid<float, 3> const g3(2, 3, 4, 1.0f);
+    assert(1.0f == g3(1, 1, 1));
 
     Grid<float, 2> g2(2, 5, 2.0f);
-    assert(g2(1, 1) == 2.0f);
-    g2 = g3[1];
-    assert(g2(1, 1) == 1.0f);
-    g2[1][1] = 3.0f;
-    assert(g2(1, 1) == 3.0f);
-    assert(g3(1, 1, 1) == 1.0f);
+    assert(2.0f == g2(1, 1));
 
-    Grid<float, 2> copy = g2;
-    copy(0, 0) = 4.0f;
-    assert(g2(0, 0) == 1.0f);
-    Grid<float, 2> moved = std::move(copy);
-    assert(moved(0, 0) == 4.0f);
-    copy = g2;
-    moved = std::move(copy);
-    assert(moved(1, 1) == 3.0f);
+    g2 = g3[1];
+    assert(1.0f == g2(1, 1));
+
+    g2[1][1] = 3.0f;
+    assert(3.0f == g2(1, 1));
+    assert(1.0f == g3(1, 1, 1));
+
+    Grid<float, 2> g2_copy = g2;
+    g2_copy(0, 0) = 4.0f;
+    assert(1.0f == g2(0, 0));
+
+    Grid<float, 2> g2_moved = std::move(g2_copy);
+    assert(4.0f == g2_moved(0, 0));
+    assert(0 == g2_copy.get_size());
+
+    g2_copy = g2;
+    g2_moved = std::move(g2_copy);
+    assert(3.0f == g2_moved(1, 1));
 
     Grid<int, 4> g4(2, 3, 4, 5, 0);
     g4[1][2][3][4] = 7;
-    assert(g4(1, 2, 3, 4) == 7);
+    assert(7 == g4(1, 2, 3, 4));
 
     Grid<int, 1> line(3, 2);
     line[1] = 5;
-    const Grid<int, 1> const_line = line;
-    assert(const_line[1] == 5);
-    assert(const_line(0) == 2);
+    Grid<int, 1> const cline = line;
+    assert(5 == cline[1]);
+    assert(2 == cline(0));
 
-    Grid<int, 2> zeros(2, 3);
-    zeros = 0;
-    assert(zeros[1][2] == 0);
+    Grid<int, 2> def(2, 3);
+    def = 9;
+    assert(9 == def[1][2]);
 
-    Grid<Value, 3> values(2, 3, 4, Value(7));
-    Grid<Value, 3> values_copy = values;
-    values_copy[0][0][0] = Value(8);
-    assert(values(0, 0, 0).value == 7);
-    assert(values_copy(0, 0, 0).value == 8);
+    Grid<NoDefault, 3> nd(2, 3, 4, NoDefault(7));
+    Grid<NoDefault, 3> nd2 = nd;
+    nd2[0][0][0] = NoDefault(8);
+    assert(7 == nd(0, 0, 0).x);
+    assert(8 == nd2(0, 0, 0).x);
 
-    std::cout << "Tests OK\n";
     return 0;
 }

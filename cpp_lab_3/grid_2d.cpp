@@ -1,7 +1,6 @@
-#include <iostream>
-#include <memory>
-#include <utility>
 #include <cassert>
+#include <new>
+#include <utility>
 
 template <typename T>
 class Grid final {
@@ -10,89 +9,87 @@ public:
     using size_type = unsigned;
 
 private:
-    std::allocator<T> alloc;
-    size_type y_size, x_size;
     T* data;
+    size_type y_size, x_size;
 
-    std::size_t size() const {
-        return static_cast<std::size_t>(y_size) * x_size;
-    }
-
-    void swap(Grid& other) {
-        std::swap(data, other.data);
-        std::swap(y_size, other.y_size);
-        std::swap(x_size, other.x_size);
+    void clear() {
+        if (!data) return;
+        size_type n = y_size * x_size;
+        for (size_type i = 0; i < n; ++i) {
+            data[i].~T();
+        }
+        ::operator delete(data);
+        data = nullptr;
+        y_size = 0;
+        x_size = 0;
     }
 
 public:
-    // сетка 1 x 1
-    Grid(const T& t) : Grid(1, 1, t) {}
+    Grid(T const &t) : Grid(1, 1, t) {}
 
-    // элементы по умолчанию
     Grid(size_type y_size, size_type x_size)
-        : y_size(y_size), x_size(x_size),
-          data(size() ? alloc.allocate(size()) : nullptr) {
-        if (!data) return;
-        try {
-            std::uninitialized_default_construct_n(data, size());
-        } catch (...) {
-            alloc.deallocate(data, size());
-            throw;
+        : data(nullptr), y_size(y_size), x_size(x_size) {
+        size_type n = y_size * x_size;
+        if (n > 0) {
+            data = static_cast<T*>(::operator new(sizeof(T) * y_size * x_size));
+            for (size_type i = 0; i < n; ++i) {
+                new (data + i) T();
+            }
         }
     }
 
-    // копии заданного элемента
-    Grid(size_type y_size, size_type x_size, const T& t)
-        : y_size(y_size), x_size(x_size),
-          data(size() ? alloc.allocate(size()) : nullptr) {
-        if (!data) return;
-        try {
-            std::uninitialized_fill_n(data, size(), t);
-        } catch (...) {
-            alloc.deallocate(data, size());
-            throw;
+    Grid(size_type y_size, size_type x_size, T const &t)
+        : data(nullptr), y_size(y_size), x_size(x_size) {
+        size_type n = y_size * x_size;
+        if (n > 0) {
+            data = static_cast<T*>(::operator new(sizeof(T) * y_size * x_size));
+            for (size_type i = 0; i < n; ++i) {
+                new (data + i) T(t);
+            }
         }
     }
 
-    // копирование
-    Grid(const Grid& other)
-        : y_size(other.y_size), x_size(other.x_size),
-          data(size() ? alloc.allocate(size()) : nullptr) {
-        if (!data) return;
-        try {
-            std::uninitialized_copy_n(other.data, size(), data);
-        } catch (...) {
-            alloc.deallocate(data, size());
-            throw;
+    Grid(Grid<T> const &other)
+        : data(nullptr), y_size(other.y_size), x_size(other.x_size) {
+        size_type n = y_size * x_size;
+        if (n > 0) {
+            data = static_cast<T*>(::operator new(sizeof(T) * y_size * x_size));
+            for (size_type i = 0; i < n; ++i) {
+                new (data + i) T(other.data[i]);
+            }
         }
     }
 
-    Grid& operator=(const Grid& other) {
-        if (this != &other) {
-            Grid temp(other);
-            swap(temp);
-        }
+    Grid<T>& operator=(Grid<T> const &other) {
+        if (this == &other) return *this;
+        Grid<T> tmp(other);
+        std::swap(data, tmp.data);
+        std::swap(y_size, tmp.y_size);
+        std::swap(x_size, tmp.x_size);
         return *this;
     }
 
-    // перемещение
-    Grid(Grid&& other) noexcept : y_size(0), x_size(0), data(nullptr) {
-        swap(other);
+    Grid(Grid<T>&& other) noexcept
+        : data(other.data), y_size(other.y_size), x_size(other.x_size) {
+        other.data = nullptr;
+        other.y_size = 0;
+        other.x_size = 0;
     }
 
-    Grid& operator=(Grid&& other) noexcept {
-        if (this != &other) {
-            Grid temp(std::move(other));
-            swap(temp);
-        }
+    Grid<T>& operator=(Grid<T>&& other) noexcept {
+        if (this == &other) return *this;
+        clear();
+        data = other.data;
+        y_size = other.y_size;
+        x_size = other.x_size;
+        other.data = nullptr;
+        other.y_size = 0;
+        other.x_size = 0;
         return *this;
     }
 
     ~Grid() {
-        if (data) {
-            std::destroy_n(data, size());
-            alloc.deallocate(data, size());
-        }
+        clear();
     }
 
     T operator()(size_type y_idx, size_type x_idx) const {
@@ -103,11 +100,19 @@ public:
         return data[y_idx * x_size + x_idx];
     }
 
-    const T* operator[](size_type y_idx) const { return data + y_idx * x_size; }
-    T* operator[](size_type y_idx) { return data + y_idx * x_size; }
+    T const* operator[](size_type y_idx) const {
+        return data + y_idx * x_size;
+    }
 
-    Grid& operator=(const T& t) {
-        for (std::size_t i = 0; i < size(); ++i) data[i] = t;
+    T* operator[](size_type y_idx) {
+        return data + y_idx * x_size;
+    }
+
+    Grid<T>& operator=(T const &t) {
+        for (
+            auto it = data, end = data + x_size * y_size;
+            it != end; ++it
+        ) *it = t;
         return *this;
     }
 
@@ -115,57 +120,58 @@ public:
     size_type get_x_size() const { return x_size; }
 };
 
-// тип без конструктора по умолчанию
-struct Value {
-    int value;
-    Value(int value) : value(value) {}
+struct NoDefault {
+    int x;
+    NoDefault(int x) : x(x) {}
 };
 
 int main() {
     Grid<float> g(3, 2, 0.0f);
-    assert(g.get_y_size() == 3);
-    assert(g.get_x_size() == 2);
+    assert(3 == g.get_y_size());
+    assert(2 == g.get_x_size());
 
-    for (unsigned y = 0; y < g.get_y_size(); ++y) {
-        for (unsigned x = 0; x < g.get_x_size(); ++x) {
-            assert(g[y][x] == 0.0f);
-            g[y][x] = 1.0f;
-            assert(g(y, x) == 1.0f);
-        }
-    }
+    using gsize_t = Grid<int>::size_type;
 
-    Grid<float> copy = g;
-    copy(0, 0) = 2.0f;
-    assert(g(0, 0) == 1.0f);
+    for (gsize_t y_idx = 0; y_idx != g.get_y_size(); ++y_idx)
+        for (gsize_t x_idx = 0; x_idx != g.get_x_size(); ++x_idx)
+            assert(0.0f == g[y_idx][x_idx]);
 
-    Grid<float> moved = std::move(copy);
-    assert(moved(0, 0) == 2.0f);
-    assert(copy.get_y_size() == 0);
-    copy = g;
-    moved = std::move(copy);
-    assert(moved(0, 0) == 1.0f);
-    assert(copy.get_y_size() == 0);
+    for (gsize_t y_idx = 0; y_idx != g.get_y_size(); ++y_idx)
+        for (gsize_t x_idx = 0; x_idx != g.get_x_size(); ++x_idx)
+            g[y_idx][x_idx] = 1.0f;
 
-    g = 3.0f;
-    const Grid<float> cg = g;
-    assert(cg[2][1] == 3.0f);
-    assert(cg(0, 0) == 3.0f);
+    for (gsize_t y_idx = 0; y_idx != g.get_y_size(); ++y_idx)
+        for (gsize_t x_idx = 0; x_idx != g.get_x_size(); ++x_idx)
+            assert(1.0f == g(y_idx, x_idx));
 
-    Grid<int> single = 5;
-    assert(single.get_y_size() == 1);
-    assert(single.get_x_size() == 1);
-    assert(single(0, 0) == 5);
+    Grid<float> g_copy(g);
+    g_copy[0][0] = 5.0f;
+    assert(1.0f == g(0, 0));
 
-    Grid<int> zeros(2, 3);
-    zeros = 0;
-    assert(zeros[1][2] == 0);
+    Grid<float> g_moved(std::move(g_copy));
+    assert(5.0f == g_moved(0, 0));
+    assert(0 == g_copy.get_y_size());
 
-    Grid<Value> values(2, 3, Value(7));
-    Grid<Value> values_copy = values;
-    values_copy[0][0] = Value(8);
-    assert(values[0][0].value == 7);
-    assert(values_copy[0][0].value == 8);
+    g_copy = g;
+    g_moved = std::move(g_copy);
+    assert(1.0f == g_moved(0, 0));
 
-    std::cout << "Tests OK\n";
+    Grid<float> const cg = g;
+    assert(1.0f == cg[2][1]);
+
+    Grid<int> one = 42;
+    assert(1 == one.get_y_size() && 1 == one.get_x_size());
+    assert(42 == one(0, 0));
+
+    Grid<int> def(2, 2);
+    def = 7;
+    assert(7 == def[1][1]);
+
+    Grid<NoDefault> nd(2, 3, NoDefault(10));
+    Grid<NoDefault> nd2 = nd;
+    nd2[1][2] = NoDefault(20);
+    assert(10 == nd(1, 2).x);
+    assert(20 == nd2(1, 2).x);
+
     return 0;
 }
